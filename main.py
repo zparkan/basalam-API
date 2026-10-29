@@ -1,45 +1,23 @@
-from typing import Optional
+from fastapi import Depends, FastAPI, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from fastapi import FastAPI, HTTPException, status
-from pydantic import BaseModel, Field
+from database import Base, engine, get_db
+from models import Book
+from schemas import BookCreate, BookResponse, BookUpdate
+
+# اگر جدول books وجود نداشته باشد، می‌سازد (اگر هست، دست نمی‌زند)
+Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="Library API",
-    description="یک سیستم کتابداری ساده با FastAPI (بدون دیتابیس، داده‌ها در حافظه)",
-    version="1.0.0",
+    description="سیستم کتابداری با FastAPI و PostgreSQL",
+    version="2.0.0",
 )
 
 
-# ---------- مدل‌ها (Schemas) ----------
-class BookCreate(BaseModel):
-    """داده‌ای که کاربر هنگام ساخت کتاب می‌فرستد."""
-    title: str = Field(..., min_length=1, examples=["Clean Code"])
-    author: str = Field(..., min_length=1, examples=["Robert C. Martin"])
-    year: Optional[int] = Field(None, ge=0, le=2100, examples=[2008])
-
-
-class BookUpdate(BaseModel):
-    """برای PATCH: همه‌ی فیلدها اختیاری هستند."""
-    title: Optional[str] = Field(None, min_length=1)
-    author: Optional[str] = Field(None, min_length=1)
-    year: Optional[int] = Field(None, ge=0, le=2100)
-
-
-class Book(BookCreate):
-    """کتاب کامل، همراه با id."""
-    id: int
-
-
-# ---------- "دیتابیس" در حافظه ----------
-books_db: dict[int, Book] = {
-    1: Book(id=1, title="Clean Code", author="Robert C. Martin", year=2008),
-    2: Book(id=2, title="The Pragmatic Programmer", author="Andrew Hunt", year=1999),
-}
-next_id: int = 3
-
-
-def get_book_or_404(book_id: int) -> Book:
-    book = books_db.get(book_id)
+def get_book_or_404(db: Session, book_id: int) -> Book:
+    book = db.get(Book, book_id)
     if book is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -48,41 +26,42 @@ def get_book_or_404(book_id: int) -> Book:
     return book
 
 
-# ---------- Endpoints ----------
-@app.get("/books", response_model=list[Book])
-def list_books():
+@app.get("/books", response_model=list[BookResponse])
+def list_books(db: Session = Depends(get_db)):
     """دریافت لیست همه‌ی کتاب‌ها."""
-    return list(books_db.values())
+    return db.scalars(select(Book).order_by(Book.id)).all()
 
 
-@app.post("/books", response_model=Book, status_code=status.HTTP_201_CREATED)
-def create_book(payload: BookCreate):
+@app.post("/books", response_model=BookResponse, status_code=status.HTTP_201_CREATED)
+def create_book(payload: BookCreate, db: Session = Depends(get_db)):
     """اضافه کردن کتاب جدید."""
-    global next_id
-    book = Book(id=next_id, **payload.model_dump())
-    books_db[next_id] = book
-    next_id += 1
+    book = Book(**payload.model_dump())
+    db.add(book)
+    db.commit()
+    db.refresh(book)  # id ساخته‌شده توسط دیتابیس را می‌گیرد
     return book
 
 
-@app.get("/books/{book_id}", response_model=Book)
-def get_book(book_id: int):
+@app.get("/books/{book_id}", response_model=BookResponse)
+def get_book(book_id: int, db: Session = Depends(get_db)):
     """گرفتن اطلاعات یک کتاب خاص."""
-    return get_book_or_404(book_id)
+    return get_book_or_404(db, book_id)
 
 
-@app.patch("/books/{book_id}", response_model=Book)
-def update_book(book_id: int, payload: BookUpdate):
-    """تغییر بخشی از اطلاعات یک کتاب (فقط فیلدهای ارسال‌شده عوض می‌شوند)."""
-    book = get_book_or_404(book_id)
-    changes = payload.model_dump(exclude_unset=True)
-    updated = book.model_copy(update=changes)
-    books_db[book_id] = updated
-    return updated
+@app.patch("/books/{book_id}", response_model=BookResponse)
+def update_book(book_id: int, payload: BookUpdate, db: Session = Depends(get_db)):
+    """تغییر بخشی از اطلاعات یک کتاب."""
+    book = get_book_or_404(db, book_id)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(book, field, value)
+    db.commit()
+    db.refresh(book)
+    return book
 
 
 @app.delete("/books/{book_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_book(book_id: int):
+def delete_book(book_id: int, db: Session = Depends(get_db)):
     """حذف یک کتاب."""
-    get_book_or_404(book_id)
-    del books_db[book_id]
+    book = get_book_or_404(db, book_id)
+    db.delete(book)
+    db.commit()

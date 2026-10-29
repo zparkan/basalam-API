@@ -212,4 +212,74 @@ library-api-fastapi/
 
 داده‌ها فقط در حافظه هستند. برای ماندگاری داده‌ها می‌توان بعداً یک دیتابیس (مثلاً SQLite + SQLAlchemy) اضافه کرد.
 
+
+
+
+
+
+#توضیحات تسک postgreSQL
+
+<!-- ===== English: replace the "no database" parts and add this section ===== -->
+
+## Database (PostgreSQL)
+
+Data is stored in a **PostgreSQL** database using **SQLAlchemy 2.0** (ORM) and the `psycopg` driver.
+
+### Setup
+
+1. Install PostgreSQL and create a database:
+   ```sql
+   CREATE DATABASE library_db;
+   ```
+2. Copy `.env.example` to `.env` and set your password:
+   ```
+   DATABASE_URL=postgresql+psycopg://postgres:YOUR_PASSWORD@localhost:5432/library_db
+   ```
+3. Install dependencies and run:
+   ```bash
+   pip install -r requirements.txt
+   uvicorn main:app --reload
+   ```
+
+The `books` table is created automatically on startup (see also `schema.sql`).
+
+### Project structure
+
+```
+├── main.py          # API endpoints
+├── database.py      # engine, session, get_db dependency
+├── models.py        # SQLAlchemy model (books table)
+├── schemas.py       # Pydantic schemas (request/response)
+├── schema.sql       # raw SQL for the books table
+├── requirements.txt
+└── .env.example
+```
+
+<!-- ===== فارسی: این بخش را به قسمت فارسی اضافه کنید ===== -->
+
+<div dir="rtl">
+
+### دیتابیس (PostgreSQL)
+
+داده‌ها حالا در **PostgreSQL** ذخیره می‌شوند (با **SQLAlchemy** به‌صورت ORM و درایور `psycopg`).
+
+#### راه‌اندازی
+
+۱. PostgreSQL را نصب کنید و یک دیتابیس بسازید: `CREATE DATABASE library_db;`
+
+۲. فایل `.env.example` را کپی کنید، اسمش را `.env` بگذارید و رمز خودتان را بنویسید.
+
+۳. کتابخانه‌ها را نصب و برنامه را اجرا کنید:
+
+</div>
+
+```bash
+pip install -r requirements.txt
+uvicorn main:app --reload
+```
+
+<div dir="rtl">
+
+جدول `books` هنگام اجرا به‌صورت خودکار ساخته می‌شود (فایل `schema.sql` هم برای ساخت دستی موجود است).
+
 </div>
